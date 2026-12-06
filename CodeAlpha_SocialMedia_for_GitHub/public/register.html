@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/style.css">
+<title>Nukkad - Sign up</title>
+</head>
+<body>
+<main>
+  <div class="form-card">
+    <h1>Join Nukkad</h1>
+    <p class="muted">Create your account in a minute.</p>
+    <label for="name">Full name</label>
+    <input id="name" autocomplete="name">
+    <label for="username">Username</label>
+    <input id="username" autocomplete="username" placeholder="letters, numbers, _" maxlength="20">
+    <label for="email">Email</label>
+    <input id="email" type="email" autocomplete="email" placeholder="you@example.com">
+    <label for="password">Password (6+ characters)</label>
+    <div class="pw-wrap">
+      <input id="password" type="password" autocomplete="new-password">
+      <button type="button" class="link-btn" id="toggle">Show</button>
+    </div>
+    <div class="msg" id="msg" role="alert"></div>
+    <p style="margin-top:1.2rem"><button type="button" class="btn block big" id="go">Create account</button></p>
+    <p class="muted">Already have an account? <a href="/login.html">Log in</a></p>
+  </div>
+</main>
+<script src="/js/app.js"></script>
+<script>
+  $('#toggle').addEventListener('click', () => {
+    const input = $('#password');
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    $('#toggle').textContent = show ? 'Hide' : 'Show';
+  });
+  async function register() {
+    const msg = $('#msg');
+    const btn = $('#go');
+    msg.className = 'msg';
+    btn.classList.add('loading');
+    try {
+      const data = await api('/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({ name: $('#name').value, username: $('#username').value.trim(), email: $('#email').value, password: $('#password').value }),
+      });
+      Store.setAuth(data.token, data.user);
+      location.href = '/index.html';
+    } catch (e) {
+      msg.textContent = e.message;
+      msg.className = 'msg error';
+      btn.classList.remove('loading');
+    }
+  }
+  $('#go').addEventListener('click', register);
+  $('#password').addEventListener('keydown', (e) => { if (e.key === 'Enter') register(); });
+</script>
+</body>
+</html>

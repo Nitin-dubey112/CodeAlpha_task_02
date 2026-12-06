@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/style.css">
+<title>Nukkad - Home</title>
+</head>
+<body>
+<div class="layout">
+  <main>
+    <section class="card welcome" id="welcome" hidden>
+      <h1>See what people are talking about</h1>
+      <p>Join Nukkad to post, follow friends, like and comment.</p>
+      <a class="btn accent big" href="/register.html">Create account</a>
+      <a class="btn ghost big" href="/login.html">Log in</a>
+    </section>
+
+    <section class="card compose" id="compose" hidden>
+      <span id="compose-av"></span>
+      <div class="c-main">
+        <textarea id="text" rows="2" maxlength="280" placeholder="What is happening?" aria-label="Write a post"></textarea>
+        <div class="c-preview" id="preview" hidden>
+          <img id="preview-img" alt="Selected photo preview">
+          <button type="button" class="icon-btn small" id="preview-x" aria-label="Remove photo">&#10005;</button>
+        </div>
+        <div class="c-bar">
+          <button type="button" class="icon-btn" id="photo-btn" aria-label="Add a photo" title="Add a photo"></button>
+          <input type="file" id="photo" accept="image/*" hidden>
+          <span class="counter" id="counter">280</span>
+          <button type="button" class="btn" id="post-btn" disabled>Post</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="tabs" role="tablist">
+      <button type="button" class="tab active" id="tab-all" role="tab" aria-selected="true">Everyone</button>
+      <button type="button" class="tab" id="tab-following" role="tab" aria-selected="false" hidden>Following</button>
+    </div>
+
+    <div class="feed" id="feed"></div>
+    <div class="card empty-state" id="empty" hidden>
+      <div class="big-emoji">&#128173;</div>
+      <h3>Nothing here yet</h3>
+      <p class="empty-text">Follow a few people to fill your feed.</p>
+    </div>
+    <button type="button" class="btn outline load-more" id="more" hidden>Load more</button>
+  </main>
+
+  <aside class="side">
+    <section class="card">
+      <h2>Who to follow</h2>
+      <div id="suggest"><p class="muted small">Loading...</p></div>
+    </section>
+    <p class="muted small">Nukkad is a CodeAlpha internship project. Demo login: <strong>priya@demo.com</strong> / <strong>demo1234</strong></p>
+  </aside>
+</div>
+
+<script src="/js/app.js"></script>
+<script src="/js/posts.js"></script>
+<script>
+  const me = Store.user;
+  let feedType = 'everyone';
+  let photoData = null;
+
+  const feed = createFeed({
+    list: $('#feed'), more: $('#more'), empty: $('#empty'),
+    query: () => 'feed=' + feedType,
+  });
+  bindPosts($('#feed'));
+
+  /* tabs */
+  function setTab(type) {
+    feedType = type;
+    $('#tab-all').classList.toggle('active', type === 'everyone');
+    $('#tab-following').classList.toggle('active', type === 'following');
+    $('#tab-all').setAttribute('aria-selected', String(type === 'everyone'));
+    $('#tab-following').setAttribute('aria-selected', String(type === 'following'));
+    $('#empty .empty-text').textContent = type === 'following'
+      ? 'Your Following feed is empty. Follow people from the list on the right.'
+      : 'No posts yet. Be the first to post.';
+    feed.load(true);
+  }
+  $('#tab-all').addEventListener('click', () => setTab('everyone'));
+  $('#tab-following').addEventListener('click', () => setTab('following'));
+
+  /* logged in or guest */
+  if (me) {
+    $('#compose').hidden = false;
+    $('#tab-following').hidden = false;
+    $('#compose-av').innerHTML = avatarHtml(me, 44);
+    $('#photo-btn').innerHTML = ICON.image;
+  } else {
+    $('#welcome').hidden = false;
+  }
+
+  /* compose box */
+  const text = $('#text');
+  function refreshCompose() {
+    const left = 280 - text.value.length;
+    const counter = $('#counter');
+    counter.textContent = left;
+    counter.classList.toggle('warn', left < 20);
+    $('#post-btn').disabled = !(text.value.trim() || photoData);
+  }
+  text.addEventListener('input', () => {
+    text.style.height = 'auto';
+    text.style.height = Math.min(text.scrollHeight, 220) + 'px';
+    refreshCompose();
+  });
+  text.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !$('#post-btn').disabled) $('#post-btn').click();
+  });
+  $('#photo-btn').addEventListener('click', () => $('#photo').click());
+  $('#photo').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      photoData = await fileToDataUrl(file, 900);
+      $('#preview-img').src = photoData;
+      $('#preview').hidden = false;
+      refreshCompose();
+    } catch (err) { toast(err.message); }
+  });
+  $('#preview-x').addEventListener('click', () => {
+    photoData = null;
+    $('#preview').hidden = true;
+    refreshCompose();
+  });
+  $('#post-btn').addEventListener('click', async () => {
+    const btn = $('#post-btn');
+    btn.classList.add('loading');
+    try {
+      const post = await api('/posts', { method: 'POST', body: JSON.stringify({ text: text.value, image: photoData }) });
+      text.value = '';
+      text.style.height = 'auto';
+      photoData = null;
+      $('#preview').hidden = true;
+      refreshCompose();
+      feed.prepend(post);
+      toast('Posted!');
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      btn.classList.remove('loading');
+    }
+  });
+
+  /* who to follow */
+  async function loadSuggestions() {
+    try {
+      const list = await api('/users/suggestions');
+      $('#suggest').innerHTML = list.length
+        ? list.map((u) => '<div class="suggest">' + avatarHtml(u, 40) +
+            '<a class="who" href="/profile.html?u=' + encodeURIComponent(u.username) + '"><strong>' + esc(u.name) + '</strong><small>@' + esc(u.username) + '</small></a>' +
+            followBtn(u) + '</div>').join('')
+        : '<p class="muted small">You are following everyone. Nice!</p>';
+    } catch (e) {
+      $('#suggest').innerHTML = '<p class="muted small">' + esc(e.message) + '</p>';
+    }
+  }
+  loadSuggestions();
+
+  feed.load(true);
+</script>
+</body>
+</html>

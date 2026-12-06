@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/style.css">
+<title>Nukkad - Profile</title>
+</head>
+<body>
+<div class="layout">
+  <main>
+    <section class="card profile-card" id="profile"><div class="p-body"><p class="muted" style="padding-top:1.5rem">Loading profile...</p></div></section>
+    <h2 style="margin:1.2rem 0 .6rem">Posts</h2>
+    <div class="feed" id="feed"></div>
+    <div class="card empty-state" id="empty" hidden>
+      <div class="big-emoji">&#128221;</div>
+      <h3>No posts yet</h3>
+      <p class="empty-text">When they post something, it will show up here.</p>
+    </div>
+    <button type="button" class="btn outline load-more" id="more" hidden>Load more</button>
+  </main>
+  <aside class="side">
+    <section class="card">
+      <h2>Who to follow</h2>
+      <div id="suggest"><p class="muted small">Loading...</p></div>
+    </section>
+  </aside>
+</div>
+
+<script src="/js/app.js"></script>
+<script src="/js/posts.js"></script>
+<script>
+  const username = new URLSearchParams(location.search).get('u') || (Store.user ? Store.user.username : '');
+  let profile = null;
+
+  function hueOf(key) {
+    let h = 0;
+    for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) % 360;
+    return h;
+  }
+
+  function renderProfile() {
+    const p = profile;
+    const h = hueOf(p.username);
+    const joined = new Date(String(p.created_at).replace(' ', 'T') + 'Z');
+    document.title = 'Nukkad - ' + p.name + ' (@' + p.username + ')';
+    $('#profile').innerHTML =
+      '<div class="cover" style="background:linear-gradient(120deg,hsl(' + h + ' 70% 55%),hsl(' + ((h + 60) % 360) + ' 70% 42%))"></div>' +
+      '<div class="p-body">' +
+        '<div class="p-top">' + avatarHtml(p, 96) +
+          (p.isMe ? '<button type="button" class="btn outline" id="edit">Edit profile</button>' : followBtn({ username: p.username, following: p.isFollowing })) +
+        '</div>' +
+        '<h1 class="p-name">' + esc(p.name) + '</h1>' +
+        '<p class="p-user">@' + esc(p.username) + '</p>' +
+        (p.bio ? '<p class="p-bio">' + esc(p.bio) + '</p>' : (p.isMe ? '<p class="p-bio muted">Add a short bio so people know who you are.</p>' : '')) +
+        '<p class="p-meta">Joined ' + esc(isNaN(joined) ? '' : joined.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })) + '</p>' +
+        '<div class="stats">' +
+          '<span class="stat"><strong id="s-posts">' + p.posts + '</strong>Posts</span>' +
+          '<button type="button" class="stat" data-list="followers"><strong id="s-followers">' + p.followers + '</strong>Followers</button>' +
+          '<button type="button" class="stat" data-list="following"><strong id="s-following">' + p.following + '</strong>Following</button>' +
+        '</div>' +
+      '</div>';
+    const edit = $('#edit');
+    if (edit) edit.addEventListener('click', openEdit);
+  }
+
+  /* followers / following list */
+  $('#profile').addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-list]');
+    if (!b) return;
+    const kind = b.dataset.list;
+    const m = openModal('<h2>' + (kind === 'followers' ? 'Followers' : 'Following') + '</h2><div class="ulist" id="ulist"><p class="muted">Loading...</p></div>');
+    try {
+      const list = await api('/users/' + encodeURIComponent(username) + '/' + kind);
+      $('#ulist', m).innerHTML = list.length
+        ? list.map((u) => '<div class="suggest">' + avatarHtml(u, 40) +
+            '<a class="who" href="/profile.html?u=' + encodeURIComponent(u.username) + '"><strong>' + esc(u.name) + '</strong><small>@' + esc(u.username) + '</small></a>' +
+            (u.isMe ? '' : followBtn(u)) + '</div>').join('')
+        : '<p class="muted">Nobody here yet.</p>';
+    } catch (err) { $('#ulist', m).innerHTML = '<p class="muted">' + esc(err.message) + '</p>'; }
+  });
+
+  /* edit profile */
+  function openEdit() {
+    const m = openModal(
+      '<h2>Edit profile</h2>' +
+      '<label for="e-name">Name</label><input id="e-name" maxlength="40" value="' + esc(profile.name) + '">' +
+      '<label for="e-bio">Bio <span class="muted small" id="e-count"></span></label><textarea id="e-bio" rows="3" maxlength="160">' + esc(profile.bio) + '</textarea>' +
+      '<div class="msg" id="e-msg" role="alert"></div>' +
+      '<div class="modal-actions"><button type="button" class="btn outline" id="e-cancel">Cancel</button><button type="button" class="btn" id="e-save">Save</button></div>');
+    const bio = $('#e-bio', m);
+    const count = () => { $('#e-count', m).textContent = '(' + (160 - bio.value.length) + ' left)'; };
+    bio.addEventListener('input', count);
+    count();
+    $('#e-cancel', m).onclick = closeModal;
+    $('#e-save', m).onclick = async () => {
+      const btn = $('#e-save', m);
+      btn.classList.add('loading');
+      try {
+        const r = await api('/users/me', { method: 'PUT', body: JSON.stringify({ name: $('#e-name', m).value, bio: bio.value }) });
+        profile.name = r.name;
+        profile.bio = r.bio;
+        Store.setUser({ ...Store.user, name: r.name, bio: r.bio });
+        closeModal();
+        renderProfile();
+        toast('Profile updated');
+      } catch (err) {
+        $('#e-msg', m).textContent = err.message;
+        $('#e-msg', m).className = 'msg error';
+        btn.classList.remove('loading');
+      }
+    };
+  }
+
+  document.addEventListener('followchange', (e) => {
+    if (profile && e.detail.username === profile.username) $('#s-followers').textContent = e.detail.followers;
+  });
+
+  /* suggestions */
+  async function loadSuggestions() {
+    try {
+      const list = (await api('/users/suggestions')).filter((u) => u.username !== username);
+      $('#suggest').innerHTML = list.length
+        ? list.map((u) => '<div class="suggest">' + avatarHtml(u, 40) +
+            '<a class="who" href="/profile.html?u=' + encodeURIComponent(u.username) + '"><strong>' + esc(u.name) + '</strong><small>@' + esc(u.username) + '</small></a>' +
+            followBtn(u) + '</div>').join('')
+        : '<p class="muted small">You are following everyone. Nice!</p>';
+    } catch (e) { $('#suggest').innerHTML = '<p class="muted small">' + esc(e.message) + '</p>'; }
+  }
+
+  (async () => {
+    if (!username) {
+      $('#profile').innerHTML = '<div class="empty-state"><h3>Log in to see your profile</h3><a class="btn" href="/login.html">Log in</a></div>';
+      return;
+    }
+    try {
+      profile = await api('/users/' + encodeURIComponent(username));
+      renderProfile();
+      const feed = createFeed({ list: $('#feed'), more: $('#more'), empty: $('#empty'), query: () => 'user=' + encodeURIComponent(username) });
+      bindPosts($('#feed'));
+      document.addEventListener('postdeleted', () => {
+        profile.posts = Math.max(0, profile.posts - 1);
+        $('#s-posts').textContent = profile.posts;
+      });
+      feed.load(true);
+      loadSuggestions();
+    } catch (err) {
+      $('#profile').innerHTML = '<div class="empty-state"><div class="big-emoji">&#128533;</div><h3>' + esc(err.message) + '</h3><a class="btn" href="/index.html">Back home</a></div>';
+      $('#feed').innerHTML = '';
+    }
+  })();
+</script>
+</body>
+</html>
